@@ -30,6 +30,8 @@ class InfoFiles(BaseModel):
     files_video: int = 0
     files_unknown: int = 0
     files_without_date_creation: int = 0
+    bad_date: int = 0
+    bad_name: int = 0
 
     def update(self, tmp: "InfoFiles") -> None:
         self.directories += tmp.directories
@@ -38,6 +40,8 @@ class InfoFiles(BaseModel):
         self.files_video += tmp.files_video
         self.files_unknown += tmp.files_unknown
         self.files_without_date_creation += tmp.files_without_date_creation
+        self.bad_date += tmp.bad_date
+        self.bad_name += tmp.bad_name
 
     def print(self) -> None:
         print(f"\nDirectories found: {self.directories}")
@@ -47,6 +51,8 @@ class InfoFiles(BaseModel):
         print(f"Video type files: {self.files_video}")
         print("Image or video type files without creation date:", end="")
         print(f"{self.files_without_date_creation}")
+        print(f"Image or video with bad date: {self.bad_date}")
+        print(f"Image or video with bad name: {self.bad_name}")
 
 
 def get_file_type(path_file: str) -> str:
@@ -73,7 +79,10 @@ def get_date_creation_for_image(
         return date_creation
     except UnidentifiedImageError:
         return date_creation
-    exif = im._getexif()
+    try:
+        exif = im._getexif()
+    except AttributeError:
+        exif = None
     exifdata = im.getexif()
     im.close()
 
@@ -84,7 +93,10 @@ def get_date_creation_for_image(
         date_creation = exifdata.get(TAG_ID, None)
 
     if date_creation:
-        return datetime.datetime.strptime(date_creation.split()[0], "%Y:%m:%d")
+        try:
+            return datetime.datetime.strptime(date_creation.split()[0], "%Y:%m:%d")
+        except ValueError:
+            return None
 
     return date_creation
 
@@ -102,7 +114,8 @@ def get_date_creation_for_video(
                 metadata = None
         if metadata:
             export_dict = metadata.exportDictionary()
-            date_creation = export_dict["Metadata"]["Creation date"]
+            # date_creation = export_dict["Metadata"]["Creation date"]
+            date_creation = export_dict.get("Metadata", {}).get("Creation date", None)
 
     if date_creation:
         return datetime.datetime.strptime(date_creation.split()[0], "%Y-%m-%d")
@@ -124,7 +137,10 @@ def get_new_filename(filename: str, path_dst: str) -> str:
     """
     MAX_LEN_FILENAME = 250
     name, extension = split_filename(filename)
-    hash = get_checksum(filename)
+    try:
+        hash = get_checksum(filename)
+    except UnicodeDecodeError:
+        return ''
     new_filename = f"{hash}_{name}"[:MAX_LEN_FILENAME]
     new_filename += f".{extension}"
     full_path = os.path.join(path_dst, f"{new_filename}")
@@ -179,7 +195,13 @@ def organization_file(
     show_process: bool = False
 ) -> InfoFiles:
     info_files = InfoFiles()
-    for filename in os.listdir(directory):
+    try:
+        files = os.listdir(directory)
+    except OSError:
+        info_files.bad_name += 1
+        files = []
+        
+    for filename in files:
         full_filename = os.path.join(directory, filename)
         if os.path.isdir(full_filename):
             info_files.directories += 1
@@ -203,6 +225,13 @@ def organization_file(
             info_files.files_without_date_creation += 1
             continue
 
+        if date_creation.year < 2000:
+            info_files.bad_date += 1
+            continue
+        if date_creation.year > datetime.datetime.now().year:
+            info_files.bad_date += 1
+            continue
+
         if action != ACTION_NOTHING:
             path_dst = os.path.join(
                 directory_dst,
@@ -210,6 +239,10 @@ def organization_file(
                 str(date_creation.month)
             )
             new_filename = get_new_filename(full_filename, path_dst)
+
+            if not new_filename:
+                info_files.bad_name += 1
+                continue
 
             if show_process:
                 print(full_filename, " -> ", path_dst, new_filename)
