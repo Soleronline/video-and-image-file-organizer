@@ -1,6 +1,7 @@
 import datetime
 import mimetypes
 import os
+import re
 import shutil
 import time
 
@@ -11,6 +12,7 @@ from random import random
 
 from hachoir.parser import createParser
 from hachoir.metadata import extractMetadata
+from hachoir.stream.input import NullStreamError
 
 from simple_file_checksum import get_checksum
 
@@ -82,7 +84,7 @@ def get_date_creation_for_image(
     try:
         exif = im._getexif()
     except AttributeError:
-        exif = None
+        exif = im.getexif()
     exifdata = im.getexif()
     im.close()
 
@@ -95,16 +97,37 @@ def get_date_creation_for_image(
     if date_creation:
         try:
             return datetime.datetime.strptime(date_creation.split()[0], "%Y:%m:%d")
-        except ValueError:
+        except ValueError as e:
+            print(f"Date bad format to file: {filename}: {e}")
             return None
 
     return date_creation
 
+def get_date_creation_for_name(filename: str) -> Union[datetime.datetime, None]:
+    name = os.path.basename(filename)
+    patrons = [
+        r'IMG-(\d{4})(\d{2})\d{2}-',       # IMG-20240531-WA0038.jpg
+        r'IMG_(\d{4})(\d{2})\d{2}_\d{6}',  # IMG_20260201_191627.jpg
+    ]
+    for patron in patrons:
+        match = re.search(patron, name)
+        if match:
+            year, month = map(int, match.groups())
+            try:
+                return datetime.datetime(year, month, 1)
+            except ValueError:
+                return None
+    
+    return None
 
 def get_date_creation_for_video(
         filename: str) -> Union[datetime.datetime, None]:
     date_creation = None
-    parser = createParser(filename)
+    try:
+        parser = createParser(filename)
+    except NullStreamError:
+        print(f"File empty: {filename}")
+        parser = None
     if parser:
         with parser:
             try:
@@ -114,7 +137,6 @@ def get_date_creation_for_video(
                 metadata = None
         if metadata:
             export_dict = metadata.exportDictionary()
-            # date_creation = export_dict["Metadata"]["Creation date"]
             date_creation = export_dict.get("Metadata", {}).get("Creation date", None)
 
     if date_creation:
@@ -214,8 +236,13 @@ def organization_file(
         if file_type == IMAGE:
             info_files.files_image += 1
             date_creation = get_date_creation_for_image(full_filename)
+            if date_creation is None:
+                print("-", full_filename, get_date_creation_for_name(full_filename))
+                date_creation = get_date_creation_for_name(full_filename)
+                
         elif file_type == VIDEO:
             info_files.files_video += 1
+            print("fullname", full_filename)
             date_creation = get_date_creation_for_video(full_filename)
         else:
             info_files.files_unknown += 1
