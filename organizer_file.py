@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 import click
-from organizer_file_helper import organization_file, ACTION_MOVE, ACTION_COPY
+from organizer_file_helper import organization_file, ACTION_MOVE, ACTION_COPY, ACTION_RENAME
 
 
 @click.group()
@@ -66,9 +66,25 @@ def copy(directory_src, directory_dst, show_process):
     info_files.print()
 
 
+@click.command()
+@click.argument("directory", type=click.Path(exists=True), required=True)
+@click.option(
+    "--show_process", help="Show the process", is_flag=True, default=False
+)
+def rename(directory, show_process):
+    print("RENAME-->", directory, show_process)
+    info_files = organization_file(
+        directory,
+        action=ACTION_RENAME,
+        show_process=show_process
+    )
+    info_files.print()
+
+
 mycommands.add_command(info)
 mycommands.add_command(move)
 mycommands.add_command(copy)
+mycommands.add_command(rename)
 
 if __name__ == "__main__":
     mycommands()

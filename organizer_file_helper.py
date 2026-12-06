@@ -19,6 +19,7 @@ from simple_file_checksum import get_checksum
 ACTION_NOTHING = 0
 ACTION_MOVE = 1
 ACTION_COPY = 2
+ACTION_RENAME = 3
 
 IMAGE = "img"
 VIDEO = "vid"
@@ -74,7 +75,7 @@ def get_date_creation_for_image(
     TAG_ID = 306
 
     date_creation = None
-    print("filename", filename)
+    # print("filename", filename)
     try:
         im = Image.open(filename)
     except ValueError:
@@ -222,7 +223,7 @@ def organization_file(
     except OSError:
         info_files.bad_name += 1
         files = []
-        
+
     for filename in files:
         full_filename = os.path.join(directory, filename)
         if os.path.isdir(full_filename):
@@ -237,29 +238,29 @@ def organization_file(
             info_files.files_image += 1
             date_creation = get_date_creation_for_image(full_filename)
             if date_creation is None:
-                print("-", full_filename, get_date_creation_for_name(full_filename))
+                # print("-", full_filename, get_date_creation_for_name(full_filename))
                 date_creation = get_date_creation_for_name(full_filename)
                 
         elif file_type == VIDEO:
             info_files.files_video += 1
-            print("fullname", full_filename)
+            # print("fullname", full_filename)
             date_creation = get_date_creation_for_video(full_filename)
         else:
             info_files.files_unknown += 1
             continue
 
-        if date_creation is None:
-            info_files.files_without_date_creation += 1
-            continue
+        if action in [ACTION_MOVE, ACTION_COPY]:
+            if date_creation is None:
+                info_files.files_without_date_creation += 1
+                continue
 
-        if date_creation.year < 2000:
-            info_files.bad_date += 1
-            continue
-        if date_creation.year > datetime.datetime.now().year:
-            info_files.bad_date += 1
-            continue
+            if date_creation.year < 2000:
+                info_files.bad_date += 1
+                continue
+            if date_creation.year > datetime.datetime.now().year:
+                info_files.bad_date += 1
+                continue
 
-        if action != ACTION_NOTHING:
             path_dst = os.path.join(
                 directory_dst,
                 str(date_creation.year),
@@ -274,6 +275,49 @@ def organization_file(
             if show_process:
                 print(full_filename, " -> ", path_dst, new_filename)
             move_file(full_filename, path_dst, new_filename, action)
+        elif action == ACTION_RENAME:
+            path_split = full_filename.split('/')
+            if len(path_split) < 3:
+                info_files.bad_name += 1
+                continue
+
+            if date_creation is None:
+                try:
+                    year = path_split[-3]
+                    month = path_split[-2]
+                except IndexError as e:
+                    info_files.bad_name += 1
+                    continue
+            else:
+                year = str(date_creation.year)
+                month = str(date_creation.month)
+
+
+            try:
+                if int(year) > datetime.date.today().year:
+                    info_files.bad_date += 1
+                    continue
+                if int(month) not in range(1, 13):
+                    info_files.bad_date += 1
+                    continue
+            except ValueError as e:
+                info_files.bad_date += 1
+                print("e", e)
+                continue
+
+            path_dst = os.path.join(*path_split[:-1])
+            new_filename = get_new_filename(full_filename, path_dst)
+            old_name = full_filename.split('/')[-1]
+            old_hash = old_name.split('_')[0]
+            old_extension = old_name.split('.')[-1]
+            new_hash = new_filename.split('_')[0]
+            new_extension = new_filename.split('.')[-1]
+            if old_extension == new_extension and old_hash != new_hash:
+                if show_process:
+                    print(full_filename, " --> ", path_dst, new_filename)
+                move_file(full_filename, path_dst, new_filename, ACTION_MOVE)
+            elif show_process:
+                print(".", end="", flush=True)
         elif show_process:
             print(".", end="", flush=True)
 
