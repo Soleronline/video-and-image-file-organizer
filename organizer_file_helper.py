@@ -9,6 +9,8 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 from typing import Union
 from random import random
+from send2trash import send2trash
+from send2trash.exceptions import TrashPermissionError
 
 from hachoir.parser import createParser
 from hachoir.metadata import extractMetadata
@@ -20,6 +22,7 @@ ACTION_NOTHING = 0
 ACTION_MOVE = 1
 ACTION_COPY = 2
 ACTION_RENAME = 3
+ACTION_CLEAN_DUPLICATES = 4
 
 IMAGE = "img"
 VIDEO = "vid"
@@ -35,6 +38,7 @@ class InfoFiles(BaseModel):
     files_without_date_creation: int = 0
     bad_date: int = 0
     bad_name: int = 0
+    deleted_files: int = 0
 
     def update(self, tmp: "InfoFiles") -> None:
         self.directories += tmp.directories
@@ -45,6 +49,7 @@ class InfoFiles(BaseModel):
         self.files_without_date_creation += tmp.files_without_date_creation
         self.bad_date += tmp.bad_date
         self.bad_name += tmp.bad_name
+        self.deleted_files += tmp.deleted_files
 
     def print(self) -> None:
         print(f"\nDirectories found: {self.directories}")
@@ -56,6 +61,7 @@ class InfoFiles(BaseModel):
         print(f"{self.files_without_date_creation}")
         print(f"Image or video with bad date: {self.bad_date}")
         print(f"Image or video with bad name: {self.bad_name}")
+        print(f"Files deleted: {self.deleted_files}")
 
 
 def get_file_type(path_file: str) -> str:
@@ -219,17 +225,24 @@ def organization_file(
 ) -> InfoFiles:
     info_files = InfoFiles()
     try:
-        files = os.listdir(directory)
+        files = sorted(os.listdir(directory))
     except OSError:
         info_files.bad_name += 1
         files = []
 
+    files_memory = {}
     for filename in files:
         full_filename = os.path.join(directory, filename)
         if os.path.isdir(full_filename):
             info_files.directories += 1
-            info_files.update(organization_file(
-                full_filename, directory_dst, action, show_process))
+            info_files.update(
+                organization_file(
+                    full_filename,
+                    directory_dst,
+                    action, 
+                    show_process
+                )
+            )
             continue
 
         info_files.files_count += 1
@@ -318,6 +331,32 @@ def organization_file(
                 move_file(full_filename, path_dst, new_filename, ACTION_MOVE)
             elif show_process:
                 print(".", end="", flush=True)
+        elif action == ACTION_CLEAN_DUPLICATES:
+            old_name = full_filename.split('/')[-1]
+            old_hash = old_name.split('_')[0]
+            old_extension = old_name.split('.')[-1]
+            exists = old_hash in files_memory.get(old_extension, [])
+            if not exists:
+                if show_process:
+                    print(".", end="", flush=True)
+                if old_extension not in files_memory:
+                    files_memory[old_extension] = []
+                files_memory[old_extension].append(old_hash)
+            else:
+                if show_process:
+                    print("*", end="", flush=True)
+                try:
+                    send2trash(full_filename)
+                    info_files.deleted_files += 1
+                except FileNotFoundError:
+                    print(f"{full_filename} no existe")
+                except TrashPermissionError:
+                    print("No se puede crear la papelera en este volumen")
+                    exit
+                except PermissionError:
+                    print(f"Permiso denegado para eliminar {full_filename}")
+                except OSError as e:
+                    print(f"Error: {e}")
         elif show_process:
             print(".", end="", flush=True)
 

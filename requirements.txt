@@ -6,3 +6,4 @@ moviepy==1.0.3
 pillow==10.2.0
 pydantic==2.6.0
 simple-file-checksum==1.2.2
+send2trash==2.2.0
