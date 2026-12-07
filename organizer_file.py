@@ -1,6 +1,12 @@
 #!/usr/bin/env python
 import click
-from organizer_file_helper import organization_file, ACTION_MOVE, ACTION_COPY, ACTION_RENAME
+from organizer_file_helper import (
+    organization_file,
+    ACTION_MOVE,
+    ACTION_COPY,
+    ACTION_RENAME,
+    ACTION_CLEAN_DUPLICATES
+)
 
 
 @click.group()
@@ -80,11 +86,26 @@ def rename(directory, show_process):
     )
     info_files.print()
 
+@click.command()
+@click.argument("directory", type=click.Path(exists=True), required=True)
+@click.option(
+    "--show_process", help="Show the process", is_flag=True, default=False
+)
+def clean_duplicates(directory, show_process):
+    print("CLEAN DUPLICATES -->", directory, show_process)
+    info_files = organization_file(
+        directory,
+        action=ACTION_CLEAN_DUPLICATES,
+        show_process=show_process
+    )
+    info_files.print()
+
 
 mycommands.add_command(info)
 mycommands.add_command(move)
 mycommands.add_command(copy)
 mycommands.add_command(rename)
+mycommands.add_command(clean_duplicates)
 
 if __name__ == "__main__":
     mycommands()
